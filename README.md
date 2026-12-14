@@ -1,157 +1,205 @@
-# TAPAK: toko sepatu untuk lab SOC (PBL RKS-313)
+# TAPAK: Shoe Store Target Application for the SOC Lab
 
-TAPAK adalah aplikasi web toko sepatu yang menjadi **target** di lab SOC tim RKS 3A Malam.
-Pelanggan bisa melihat katalog, memesan, dan mengunggah bukti bayar. Admin mengelola produk,
-pesanan, pengguna, dan laporan penjualan. Semua aktivitas penting ditulis ke log, lalu dibaca Wazuh.
+TAPAK is a Flask-based e-commerce web application for a fictional shoe store. It is the **target system** of the
+Security Operations Center (SOC) laboratory built by the RKS 3A Malam team for the Project-Based Learning course
+**RKS-313 (Well Architected SOC 13)**, Cybersecurity Engineering Study Program, Politeknik Negeri Batam.
 
-> **Hanya untuk lab terisolasi.** Aplikasi punya saklar `VULN_*` yang sengaja membuka celah
-> (SQL injection, IDOR, XSS, manipulasi harga, akses admin) untuk skenario serangan.
-> Jangan pasang di jaringan umum dan jangan buka ke internet.
+Customers can browse the catalog, place orders, and upload proof of payment. Administrators can manage products,
+orders, users, and sales reports. All security-relevant activity is written to a structured log that is collected and
+analyzed by Wazuh.
 
-## Daftar isi
-1. [Gambaran singkat](#1-gambaran-singkat)
-2. [Fitur](#2-fitur)
-3. [Menjalankan di laptop (uji lokal)](#3-menjalankan-di-laptop-uji-lokal)
-4. [Memasang atau memperbarui di srv-web](#4-memasang-atau-memperbarui-di-srv-web)
-5. [Aturan validasi form](#5-aturan-validasi-form)
-6. [Log untuk Wazuh](#6-log-untuk-wazuh)
-7. [Saklar kerentanan `VULN_*`](#7-saklar-kerentanan-vuln_)
-8. [Struktur folder](#8-struktur-folder)
-9. [Riwayat perubahan](#9-riwayat-perubahan)
+> [!WARNING]
+> **For isolated lab environments only.** TAPAK contains deliberately vulnerable code paths that can be enabled through
+> `VULN_*` switches (SQL injection, IDOR, stored XSS, price manipulation, and unauthenticated admin access) to support
+> controlled attack scenarios. The seeded accounts also use intentionally weak passwords. Do not deploy this application
+> on a public network or expose it to the internet.
+
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Features](#2-features)
+3. [Lab Architecture](#3-lab-architecture)
+4. [Running Locally](#4-running-locally)
+5. [Deploying to srv-web](#5-deploying-to-srv-web)
+6. [Configuration Reference](#6-configuration-reference)
+7. [Vulnerability Switches](#7-vulnerability-switches)
+8. [Security Logging for Wazuh](#8-security-logging-for-wazuh)
+9. [Form Validation Rules](#9-form-validation-rules)
+10. [Project Structure](#10-project-structure)
+11. [Contributing](#11-contributing)
+12. [Changelog](#12-changelog)
 
 ---
 
-## 1. Gambaran singkat
+## 1. Overview
 
-| Hal | Isi |
+| Aspect | Details |
 |---|---|
-| Bahasa dan kerangka | Python 3, Flask (blueprint), SQLAlchemy, Flask-Migrate, WTForms, Jinja2 |
-| Database | MySQL: di lab memakai VM `db-primary` (192.168.30.10), di laptop memakai MySQL lokal. SQLite hanya untuk tes otomatis |
-| Server | Container Docker `tapak` di VM `srv-web` (192.168.10.10), di belakang WAF ModSecurity |
-| Tes otomatis | 45 tes pytest, bisa dijalankan di SQLite (cepat) atau MySQL (`tests/`) |
+| Language and framework | Python 3, Flask (application factory and blueprints), SQLAlchemy 2, Flask-Migrate (Alembic), Flask-WTF/WTForms, Jinja2 |
+| Database | MySQL 8.4. In the lab, the application uses the `db-primary` VM (192.168.30.10); for local development, a local MySQL instance. SQLite is used only by the automated test suite |
+| Runtime | Docker container `tapak` (Gunicorn) on the `srv-web` VM (192.168.10.10), behind a ModSecurity web application firewall |
+| Password hashing | scrypt |
+| Automated tests | 45 pytest tests, runnable against in-memory SQLite (fast) or a real MySQL database |
 
-Akun awal (kata sandi sengaja lemah untuk uji brute force):
+### Seeded accounts
 
-| Username | Kata sandi | Peran |
+The following accounts are created on first start. Their passwords are intentionally weak to support brute-force
+testing in the lab.
+
+| Username | Password | Role |
 |---|---|---|
-| admin | Admin#2026 | admin |
-| budi | password123 | pelanggan |
-| sari | qwerty123 | pelanggan |
-| andi | 123456 | pelanggan |
+| `admin` | `Admin#2026` | Administrator |
+| `budi` | `password123` | Customer |
+| `sari` | `qwerty123` | Customer |
+| `andi` | `123456` | Customer |
 
-## 2. Fitur
+All product brands in the seeded catalog are fictional.
 
-**Pelanggan** (halaman web)
+## 2. Features
 
-| Fitur | Alamat |
+### Customer (web)
+
+| Feature | Route |
 |---|---|
-| Daftar, masuk, keluar | `/register`, `/login`, `/logout` |
-| Beranda dan katalog: cari, kategori, rentang harga, halaman | `/`, `/products` |
-| Detail produk: pilih ukuran yang tersedia, jumlah, ulasan | `/products/<id>` |
-| Keranjang dan buat pesanan | `/cart`, `/checkout` |
-| Pesanan saya dan unggah bukti bayar | `/orders`, `/orders/<id>` |
+| Sign up, sign in, sign out | `/register`, `/login`, `/logout` |
+| Home page and catalog with search, category filter, price range filter, and pagination | `/`, `/products` |
+| Product details with available sizes, quantity selection, and reviews | `/products/<id>` |
+| Shopping cart and checkout | `/cart`, `/checkout` |
+| Order history and proof-of-payment upload | `/orders`, `/orders/<id>` |
 
-**Admin** (panel web, `/panel`)
+### Administrator (web panel at `/panel`)
 
-- Setelah login, admin **langsung masuk ke dashboard panel** (`/panel/`).
-- Kelola produk: tambah, ubah, hapus, foto, stok, dan **rentang ukuran** (misalnya 39-44).
-- Verifikasi pembayaran: setujui atau tolak. Bila ditolak, stok dikembalikan.
-- Kelola pengguna: aktifkan, nonaktifkan, hapus.
-- Laporan penjualan per rentang tanggal, ekspor CSV atau Excel.
+- Administrators are redirected to the panel dashboard (`/panel/`) immediately after signing in.
+- Product management: create, update, and delete products, including photo, stock, and **size range** (for example, 39–44).
+- Payment verification: approve or reject payments. Rejecting a payment restores the reserved stock.
+- User management: activate, deactivate, and delete accounts.
+- Sales reports by date range, exportable to CSV or Excel.
 
-**REST API** (token Bearer, dipakai skenario serangan)
+### REST API (Bearer token, used in attack scenarios)
 
-`/api/health`, `/api/register`, `/api/login`, `/api/products`, `/api/products/search`,
-`/api/products/<id>/reviews`, `/api/orders`, dan API admin `/admin/stats|users|orders|products`.
+| Group | Endpoints |
+|---|---|
+| Public and customer | `GET /api/health`, `POST /api/register`, `POST /api/login`, `GET /api/products`, `GET /api/products/search`, `GET`/`POST /api/products/<id>/reviews`, `GET`/`POST /api/orders`, `GET /api/orders/<id>` |
+| Administrator | `GET /admin/stats`, `GET /admin/users`, `GET /admin/orders`, `POST /admin/products`, `PUT /admin/products/<id>`, `DELETE /admin/products/<id>` |
 
-**Aturan stok dan ukuran**
-- Pembeli hanya bisa memilih ukuran di rentang produk itu. Toko menjual ukuran 36-46 (EU).
-- Jumlah di keranjang dan di pesanan tidak boleh melebihi stok.
-- Stok berkurang saat pesanan dibuat, dan kembali bila admin menolak pembayaran.
+### Business rules for stock and sizes
 
-## 3. Menjalankan di laptop (uji lokal)
+- The store sells EU sizes 36–46. Customers can only select sizes within the range defined for each product.
+- Quantities in the cart and in orders cannot exceed available stock.
+- Stock is reduced when an order is placed and restored when an administrator rejects the payment.
+- Size and stock validation applies to both the web interface and the API, regardless of the `VULN_*` settings.
 
-Aplikasi **hanya berjalan dengan MySQL**. Kalau `DATABASE_URL` kosong atau bukan MySQL, web menolak start dan
-menampilkan pesan yang menjelaskan cara mengisinya. SQLite hanya dipakai oleh tes otomatis.
+## 3. Lab Architecture
 
-Laptop tidak bisa memakai MySQL lab (db-primary), karena firewall-nya hanya membuka port 3306 untuk srv-web
-dan backup-srv. Untuk uji lokal, jalankan MySQL di laptop sendiri.
+```
+Analyst / attacker (SIEM zone, 192.168.20.0/24)
+        |
+        | HTTPS
+        v
+srv-web (WEB zone, 192.168.10.10)
+  waf    Nginx + ModSecurity + OWASP CRS   172.20.0.2, ports 80/443
+    |
+    v    Docker network tapak-net
+  tapak  Gunicorn + Flask, port 5000       172.20.0.10
+           logs    -> /var/log/toko/app.log  (read by the Wazuh Agent)
+           uploads -> /var/lib/toko-uploads
+    |
+    | TCP 3306 only
+    v
+db-primary (DB zone, 192.168.30.10)       MySQL 8.4
 
-Semua perintah di bawah diketik di **PowerShell, di folder proyek** (`tapak-store`).
+Wazuh Agent (srv-web) ---> Wazuh Manager (SIEM zone, 192.168.20.10)
+```
 
-### 3.1 Siapkan Python (sekali saja)
+Traffic between zones is enforced by an OPNsense firewall. The application container is reachable only through the
+WAF, and the database accepts connections only from `srv-web` and the backup server.
+
+## 4. Running Locally
+
+The application **runs only on MySQL**. If `DATABASE_URL` is empty or does not point to MySQL, the application refuses
+to start and prints instructions for setting it. SQLite is reserved for the automated tests.
+
+A developer laptop cannot use the lab database (`db-primary`), because the firewall allows port 3306 only from
+`srv-web` and the backup server. Run MySQL on your own machine for local testing.
+
+All commands below are executed in **Windows PowerShell from the project root** (`tapak-store`).
+
+### 4.1 Prepare the Python environment (one-time)
 
 ```powershell
-py -3.12 -m venv .venv                 # atau path lengkap python.exe Windows, BUKAN Python MSYS2
-.\.venv\Scripts\Activate.ps1           # prompt berubah menjadi (.venv)
+py -3.12 -m venv .venv                 # use the Windows python.exe, not an MSYS2 Python
+.\.venv\Scripts\Activate.ps1           # the prompt changes to (.venv)
 python -m pip install -r requirements-dev.txt
 ```
 
-### 3.2 Siapkan MySQL lokal (pilih salah satu, sekali saja)
+### 4.2 Prepare a local MySQL database (one-time, choose one option)
 
-**Pilihan A: Docker Desktop.** Versinya sama dengan lab (MySQL 8.4).
+**Option A: Docker Desktop** (recommended; same MySQL version as the lab)
 
 ```powershell
-docker compose up -d                   # tunggu sampai `docker compose ps` menulis (healthy)
+docker compose up -d                   # wait until `docker compose ps` reports (healthy)
 ```
 
-**Pilihan B: MySQL Installer 8.4 untuk Windows, atau XAMPP/Laragon (MariaDB).**
-Pastikan servis MySQL berjalan, lalu buat basis data dan user:
+**Option B: MySQL Installer 8.4 for Windows, or XAMPP/Laragon (MariaDB)**
+
+Make sure the MySQL service is running, then create the databases and the application user:
 
 ```powershell
 Get-Content db\init-lokal.sql | mysql -u root -p
 ```
 
-Kedua pilihan membuat basis data `toko` dan `toko_test`, serta user `toko` dengan sandi `tokolokal2026`.
-Ini sandi khusus laptop, jangan dipakai di lab.
+Both options create the `toko` and `toko_test` databases and a `toko` user with the password `tokolokal2026`.
+This password is for local development only and must never be used in the lab.
 
-### 3.3 Isi `.env` dan jalankan
+### 4.3 Configure and start the application
 
 ```powershell
-copy .env.lokal.example .env           # sekali saja; .env tidak ikut di-commit
+copy env.lokal.example .env            # one-time; .env is excluded from version control
 python wsgi.py
 ```
 
-Saat pertama kali, terminal menampilkan `Running upgrade ... -> 0003`, `produk baru ditambahkan: 12`, dan
-`seed selesai`. Buka `http://localhost:5000`. Untuk menghentikan, tekan `Ctrl + C`.
+On the first run, the console shows `Running upgrade ... -> 0003`, `produk baru ditambahkan: 12`, and
+`seed selesai`. Open `http://localhost:5000`. Press `Ctrl + C` to stop the server.
 
-Sesi berikutnya cukup dua perintah: `.\.venv\Scripts\Activate.ps1` lalu `python wsgi.py`.
-Bila memakai Docker, pastikan container MySQL menyala (`docker compose up -d`).
+For subsequent sessions, activate the virtual environment with `.\.venv\Scripts\Activate.ps1` and run
+`python wsgi.py`. If you use Docker, make sure the MySQL container is running (`docker compose up -d`).
 
-### 3.4 Tes otomatis
+### 4.4 Run the automated tests
 
 ```powershell
-python -m pytest -q                                       # cepat, SQLite di memori: 45 passed
+python -m pytest -q                                       # in-memory SQLite: 45 passed
 $env:TEST_DATABASE_URL="mysql://toko:tokolokal2026@127.0.0.1:3306/toko_test"
-python -m pytest -q                                       # tes yang sama di MySQL sungguhan
+python -m pytest -q                                       # same suite against a real MySQL database
 Remove-Item Env:TEST_DATABASE_URL
 ```
 
-Tes MySQL **menghapus semua tabel** di basis data tujuan. Karena itu selalu pakai `toko_test`, jangan `toko`.
+> [!CAUTION]
+> Running the tests against MySQL **drops all tables** in the target database. Always use `toko_test`, never `toko`.
 
-## 4. Memasang atau memperbarui di srv-web
+## 5. Deploying to srv-web
 
-### 4.1 Langkah memasang dan memperbarui
+### 5.1 Install or update
 
-Diketik di **terminal srv-web**, sebagai pengguna dengan sudo, di folder kode `~/tapak-store`.
+Run the following commands in a **terminal on `srv-web`** as a user with `sudo` privileges, from the source directory
+`~/tapak-store`.
 
-**a. Catat pengaturan container yang sedang berjalan.** WAF meneruskan permintaan ke container `tapak`
-di jaringan Docker `tapak-net`, jadi container baru harus memakai jaringan dan alamat yang sama.
+**Step 1. Record the settings of the running container.** The WAF forwards requests to the `tapak` container on the
+Docker network `tapak-net`, so the new container must use the same network and IP address.
 
 ```bash
 sudo docker inspect tapak --format '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{end}} | ports={{json .HostConfig.PortBindings}} | mounts={{range .Mounts}}{{.Source}}:{{.Destination}} {{end}}'
 ```
 
-Di lab asal hasilnya seharusnya `tapak-net 172.20.0.10`. Bila berbeda, pakai nilai dari perintah ini.
+In the reference lab the expected output is `tapak-net 172.20.0.10`. If your output differs, use the values it reports.
 
-**b. Siapkan `.env` dan folder** (hanya saat pemasangan pertama; saat memperbarui, `.env` lama dipakai apa adanya):
+**Step 2. Prepare `.env` and the host directories** (first installation only; updates reuse the existing `.env`):
 
 ```bash
-cp .env.example .env && nano .env      # isi DATABASE_URL, SECRET_KEY, VULN_*, TRUSTED_PROXIES
+cp .env.example .env && nano .env      # set DATABASE_URL, SECRET_KEY, VULN_*, TRUSTED_PROXIES
 sudo mkdir -p /var/log/toko /var/lib/toko-uploads
 ```
 
-**c. Bangun image dan jalankan ulang container:**
+**Step 3. Build the image and recreate the container:**
 
 ```bash
 sudo docker build -t tapak-store .
@@ -161,122 +209,162 @@ sudo docker run -d --name tapak --restart unless-stopped --network tapak-net --i
 sudo docker logs tapak
 ```
 
-**d. Periksa:** `sudo docker ps` menampilkan `tapak` dan `waf` berstatus Up, dan halaman toko terbuka lewat
-`https://tapak.lab.local` (melalui WAF).
+**Step 4. Verify the deployment.** `sudo docker ps` must show both `tapak` and `waf` with status `Up`, and the store
+must load through the WAF over HTTPS (for example, `https://192.168.10.10`).
 
-### 4.2 Pembaruan yang mengubah struktur database
+### 5.2 Updates that change the database schema
 
-Pembaruan November 2026 menambah dua kolom (`products.size_min`, `products.size_max`, migrasi `0003`).
-Akun aplikasi `toko` biasanya tidak punya hak `ALTER`, jadi ikuti urutan ini:
+The November 2026 release adds two columns (`products.size_min` and `products.size_max`, migration `0003`). The
+application account `toko` does not normally hold the `ALTER` privilege, so apply schema-changing updates in this order:
 
-1. **Cadangkan dulu.** Di terminal backup-srv: `/usr/local/bin/backup-toko.sh; echo "exit=$?"` (harus `exit=0`).
-2. **Beri hak sementara.** Di terminal db-primary, di dalam `mysql` sebagai root:
+1. **Back up the database first.** On `backup-srv`, run `/usr/local/bin/backup-toko.sh; echo "exit=$?"`.
+   The result must be `exit=0`.
+2. **Grant temporary privileges.** On `db-primary`, in the `mysql` client as root:
    ```sql
    GRANT ALTER, CREATE, INDEX ON toko.* TO 'toko'@'192.168.10.10';
    ```
-3. **Bangun ulang dan jalankan container** seperti di 4.1 langkah a, c, dan d. `.env` lama jangan ditimpa.
-4. **Periksa log.** `sudo docker logs tapak` harus memuat `Running upgrade 0002 -> 0003` dan
-   `produk baru ditambahkan: 12`. Pada pembaruan berikutnya angkanya `0`, artinya tidak ada yang digandakan.
-5. **Cabut hak lagi.** Di db-primary:
+3. **Rebuild and restart the container** as described in Section 5.1, Steps 1, 3, and 4. Do not overwrite the existing `.env`.
+4. **Check the container log.** `sudo docker logs tapak` must contain `Running upgrade 0002 -> 0003` and
+   `produk baru ditambahkan: 12`. On later updates the count is `0`, which confirms that no products were duplicated.
+5. **Revoke the temporary privileges.** On `db-primary`:
    ```sql
    REVOKE ALTER, CREATE, INDEX ON toko.* FROM 'toko'@'192.168.10.10';
    ```
 
-Data lama tidak diubah. Produk lama mendapat rentang ukuran 36-46, sama dengan perilaku sebelumnya.
+Existing data is preserved. Existing products receive the size range 36–46, which matches their previous behavior.
 
-## 5. Aturan validasi form
+## 6. Configuration Reference
 
-Validasi utama ada di **server** (`tapak/forms.py`). Validasi di browser (`tapak/static/app.js`) hanya
-memberi umpan balik lebih cepat, dan **membaca aturan yang sama**. Jadi kolom wajib dan opsional cukup
-ditentukan di satu tempat.
+All configuration is read from environment variables (loaded from `.env` when present). No secrets are stored in the
+source code. Use `.env.example` as the template for `srv-web` and `env.lokal.example` as the template for local
+development.
 
-- Kolom wajib diberi tanda **\*** dan atribut HTML `required`.
-- Kolom opsional diberi label **(opsional)** dan boleh dikosongkan.
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `DATABASE_URL` | Yes | – | MySQL connection string, for example `mysql://toko:PASSWORD@192.168.30.10:3306/toko`. Special characters in the password must be URL-encoded (`@` → `%40`, `#` → `%23`) |
+| `SECRET_KEY` | Yes (in the lab) | Insecure placeholder | Key used to sign sessions and tokens. Always set a long random value |
+| `LOG_FILE` | No | `logs/app.log` (container: `/srv/logs/app.log`) | Path of the security log read by the Wazuh Agent |
+| `UPLOAD_DIR` | No | `uploads/` (container: `/srv/uploads`) | Storage for product photos and proof-of-payment files |
+| `TRUSTED_PROXIES` | No | Empty | Comma-separated IPs or CIDR ranges whose `X-Real-IP`/`X-Forwarded-For` headers are trusted. Set this to the WAF address (`172.20.0.2` in the lab) |
+| `COOKIE_SECURE` | No | `0` | Set to `1` when the site is served over HTTPS so that the session cookie is sent only over HTTPS |
+| `PORT` | No | `5000` | Listening port for `python wsgi.py`. The Docker image always listens on port 5000 |
+| `VULN_SQLI`, `VULN_IDOR`, `VULN_XSS`, `VULN_PRICE`, `VULN_ADMIN` | No | `0` | Vulnerability switches; see [Section 7](#7-vulnerability-switches) |
+| `TEST_DATABASE_URL` | No | – | When set, the test suite runs against this MySQL database instead of SQLite |
 
-| Form | Wajib | Opsional |
+Additional built-in limits: maximum request size 3 MB, maximum image size 2 MB, and 12 products per catalog page.
+Session cookies are always `HttpOnly` with `SameSite=Lax`.
+
+## 7. Vulnerability Switches
+
+Each switch is configured in `.env`. A value of `1` enables the vulnerable behavior; any other value keeps the secure
+behavior.
+
+| Switch | Behavior when set to `1` |
+|---|---|
+| `VULN_SQLI` | `/api/products/search` builds a raw SQL query from user input (SQL injection) |
+| `VULN_IDOR` | `/api/orders/<id>` does not verify order ownership (insecure direct object reference) |
+| `VULN_XSS` | Review content is stored and rendered without escaping (stored XSS) |
+| `VULN_PRICE` | The unit price supplied by the client is trusted when an order is created through the API |
+| `VULN_ADMIN` | The admin API under `/admin/*` is accessible without authentication |
+
+The web pages (`/products`, `/panel`) use the ORM and are not affected by `VULN_SQLI` or `VULN_ADMIN`.
+`GET /api/health` reports which switches are currently active, which is useful for verifying a deployment before
+running attack scenarios.
+
+## 8. Security Logging for Wazuh
+
+The application writes one event per line to `LOG_FILE` (`/var/log/toko/app.log` on `srv-web`) and to standard output
+(visible through `docker logs`). Each line follows the format `UTC-TIMESTAMP LEVEL event=NAME key=value ...`:
+
+```
+2026-12-14T21:06:51.436Z WARNING event=LOGIN_FAILED user=budi ip=192.168.20.5 reason=bad_password ua="Mozilla/5.0 ..."
+```
+
+| Category | Events |
+|---|---|
+| Authentication | `LOGIN_OK`, `LOGIN_FAILED` (`bad_password`, `unknown_user`, `inactive`), `LOGOUT`, `REGISTER_OK`, `REGISTER_FAILED` |
+| Administration | `ADMIN_ACCESS` (granted or denied), `PRODUCT_CREATE`, `PRODUCT_UPDATE`, `PRODUCT_DELETE`, `USER_STATUS`, `USER_DELETE`, `REPORT_EXPORT` |
+| Transactions | `ORDER`, `ORDER_ACCESS_DENIED`, `PAYMENT_PROOF_UPLOADED`, `PAYMENT_DECISION` |
+| Other | `SEARCH`, `SERVER_ERROR` |
+
+- **Log integrity:** values containing spaces, quotes, or line breaks are JSON-escaped, so user input cannot inject
+  additional log lines.
+- **Client IP address:** the `X-Real-IP` and `X-Forwarded-For` headers are trusted only when the connection comes from
+  an address listed in `TRUSTED_PROXIES`. Otherwise, the direct connection address is logged.
+
+## 9. Form Validation Rules
+
+Validation is enforced on the **server** (`tapak/forms.py`). Client-side validation (`tapak/static/app.js`) provides
+faster feedback and **reads the same rules**, so required and optional fields are defined in a single place.
+
+- Required fields are marked with **\*** and carry the HTML `required` attribute.
+- Optional fields are labeled **(opsional)** and may be left empty.
+
+| Form | Required fields | Optional fields |
 |---|---|---|
-| Masuk | username, kata sandi | - |
-| Daftar | username (3-50), email, kata sandi (min. 8, huruf dan angka), ulangi kata sandi | - |
-| Produk (admin) | nama, merek, kategori, harga (0 boleh), stok (0 boleh), ukuran terkecil, ukuran terbesar (36-46, terbesar >= terkecil) | deskripsi, foto |
-| Tambah ke keranjang | ukuran (dalam rentang produk), jumlah (1-10, tidak melebihi stok) | - |
-| Ulasan | nilai, isi ulasan | - |
-| Filter katalog | - | kata kunci, kategori, harga min, harga maks (maks >= min) |
-| Laporan penjualan | - | tanggal awal, tanggal akhir (akhir >= awal) |
+| Sign in | Username, password | – |
+| Sign up | Username (3–50 characters), email, password (minimum 8 characters, letters and digits), password confirmation | – |
+| Product (admin) | Name, brand, category, price (0 allowed), stock (0 allowed), minimum size, maximum size (36–46, maximum ≥ minimum) | Description, photo |
+| Add to cart | Size (within the product range), quantity (1–10, not exceeding stock) | – |
+| Review | Rating, review text | – |
+| Catalog filter | – | Keyword, category, minimum price, maximum price (maximum ≥ minimum) |
+| Sales report | – | Start date, end date (end ≥ start) |
 
-**Menambah kolom baru:** beri validator `InputRequired`/`DataRequired` bila wajib, atau `Optional()` bila
-opsional, lalu tampilkan dengan makro `field()`. Label dan atribut `required` mengikuti otomatis.
+**Adding a new field:** attach an `InputRequired`/`DataRequired` validator for a required field, or `Optional()` for an
+optional field, and render it with the `field()` macro. The label marker and the `required` attribute are applied
+automatically. User-facing messages are written in Indonesian.
 
-## 6. Log untuk Wazuh
-
-Berkas: `/var/log/toko/app.log` di srv-web. Format satu baris: `WAKTU-UTC LEVEL event=NAMA kunci=nilai`.
-
-| Kelompok | Event |
-|---|---|
-| Akun | `LOGIN_OK`, `LOGIN_FAILED` (bad_password, unknown_user, inactive), `LOGOUT`, `REGISTER_OK`, `REGISTER_FAILED` |
-| Admin | `ADMIN_ACCESS` (GRANTED/DENIED), `PRODUCT_CREATE`, `PRODUCT_UPDATE`, `PRODUCT_DELETE`, `USER_STATUS`, `USER_DELETE`, `REPORT_EXPORT` |
-| Transaksi | `ORDER`, `ORDER_ACCESS_DENIED`, `PAYMENT_PROOF_UPLOADED`, `PAYMENT_DECISION` |
-| Lain-lain | `SEARCH`, `SERVER_ERROR` |
-
-- Nilai yang mengandung spasi atau baris baru di-escape, supaya penyerang tidak bisa memalsukan baris log.
-- **IP klien:** header `X-Real-IP`/`X-Forwarded-For` hanya dipercaya bila koneksi datang dari alamat di
-  `TRUSTED_PROXIES` (isi dengan alamat WAF). Tanpa itu, log memakai alamat koneksi langsung.
-
-## 7. Saklar kerentanan `VULN_*`
-
-Diatur di `.env`. Nilai `1` = celah dibuka, `0` = aman.
-
-| Saklar | Bila `1` |
-|---|---|
-| `VULN_SQLI` | `/api/products/search` memakai SQL mentah (SQL injection) |
-| `VULN_IDOR` | `/api/orders/<id>` tidak memeriksa pemilik pesanan |
-| `VULN_XSS` | isi ulasan disimpan dan ditampilkan apa adanya |
-| `VULN_PRICE` | harga dari klien dipercaya saat membuat pesanan lewat API |
-| `VULN_ADMIN` | API admin `/admin/*` bisa diakses tanpa login |
-
-Halaman web (`/products`, `/panel`) memakai ORM dan tidak terpengaruh `VULN_SQLI` maupun `VULN_ADMIN`.
-Validasi ukuran dan stok berlaku di web dan API, apa pun nilai saklarnya.
-
-## 8. Struktur folder
+## 10. Project Structure
 
 ```
-wsgi.py               titik masuk: migrasi, data awal, lalu jalankan web
+wsgi.py               Entry point: run migrations, seed data, then serve the application
 tapak/
-  __init__.py         create_app() dan init_database()
-  config.py           konfigurasi dari .env, daftar kategori, batas ukuran 36-46
-  models.py           tabel: User, Product, Order, OrderItem, Review
-  forms.py            form dan aturan validasi (wajib/opsional)
-  services.py         login, daftar, buat pesanan (cek ukuran dan stok)
-  seed.py             akun dan produk awal, produk tambahan
-  security.py         hash kata sandi, token API, sesi web
-  logs.py             penulisan log dan IP klien
-  uploads.py          validasi dan simpan gambar
-  blueprints/         auth.py, shop.py, admin_web.py (web) · api.py, admin_api.py (JSON)
-  templates/          halaman Jinja2
-  static/             style.css, app.js (validasi di browser)
-migrations/versions/  0001 skema awal · 0002 kolom fitur web · 0003 rentang ukuran produk
-tests/                tes pytest
-db/                   SQL untuk MySQL lokal (user toko, basis data toko dan toko_test)
-docker-compose.yml    MySQL 8.4 lokal untuk laptop (bukan untuk srv-web)
-.env.example          contoh .env untuk srv-web
-.env.lokal.example    contoh .env untuk laptop
+  __init__.py         create_app() and init_database()
+  config.py           Configuration from environment variables, categories, size limits (36–46)
+  models.py           Data models: User, Product, Order, OrderItem, Review
+  forms.py            Forms and validation rules (required/optional)
+  services.py         Sign-in, sign-up, and order creation (size and stock checks)
+  seed.py             Seeded accounts and products
+  security.py         Password hashing, API tokens, web sessions
+  logs.py             Security log writer and client IP resolution
+  uploads.py          Image validation and storage
+  blueprints/         Web: auth.py, shop.py, admin_web.py · JSON API: api.py, admin_api.py
+  templates/          Jinja2 templates
+  static/             style.css and app.js (client-side validation)
+migrations/versions/  0001 baseline schema · 0002 web feature columns · 0003 product size range
+tests/                pytest test suite
+db/                   SQL scripts for local MySQL (toko user, toko and toko_test databases)
+docs/                 Requirement mapping and GitHub issue plan
+docker-compose.yml    Local MySQL 8.4 for development (not used on srv-web)
+.env.example          Environment template for srv-web
+env.lokal.example     Environment template for local development
 ```
 
-## 9. Riwayat perubahan
+## 11. Contributing
 
-**November 2026, menindaklanjuti catatan dosen**
-- Admin langsung diarahkan ke dashboard panel setelah login.
-- Validasi ukuran: admin mengisi rentang ukuran tiap produk (36-46, terbesar >= terkecil). Halaman produk hanya
-  menampilkan ukuran itu, dan server menolak ukuran di luar rentang, baik dari web maupun API.
-- Validasi kolom wajib dan opsional diperbaiki. Sebelumnya semua kolom dianggap wajib, karena makro form menulis
-  `required="None"` untuk kolom opsional. Kini kolom wajib bertanda \*, kolom opsional berlabel (opsional),
-  dan pesan galat berbahasa Indonesia.
-- Perbaikan bug:
-  - Harga dan stok bernilai 0 sebelumnya ditolak.
-  - Isian bukan angka menampilkan pesan berbahasa Inggris.
-  - Pesanan bisa melebihi stok.
-  - Pesan galat keranjang tidak menjelaskan penyebabnya.
-- 12 produk baru, termasuk kategori baru **formal**. Total katalog 36 produk.
-- Tes bertambah dari 39 menjadi 45.
-- Aplikasi wajib memakai MySQL. Cadangan diam-diam ke SQLite saat `DATABASE_URL` kosong dihapus. Ditambahkan
-  MySQL lokal untuk laptop (docker-compose atau `db/init-lokal.sql`), pembacaan `.env` otomatis, dan
-  opsi menjalankan seluruh tes di MySQL. Semua 45 tes lulus di SQLite dan di MySQL.
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before making changes. In summary:
+
+- Do not push directly to `main`. Each change uses its own branch named `name/topic` and is submitted as a pull request.
+- All pull requests are reviewed and merged by the team lead.
+- Never commit `.env` files, passwords, or tokens.
+
+## 12. Changelog
+
+### November 2026 (following lecturer feedback)
+
+- Administrators are redirected to the panel dashboard immediately after signing in.
+- **Size validation:** administrators define a size range for each product (36–46, maximum ≥ minimum). Product pages
+  display only sizes within that range, and the server rejects out-of-range sizes from both the web interface and the API.
+- **Required and optional field validation fixed.** Previously, every field was treated as required because the form
+  macro rendered `required="None"` for optional fields. Required fields are now marked with \*, optional fields are
+  labeled, and error messages are displayed in Indonesian.
+- **Bug fixes:**
+  - Price and stock values of 0 were incorrectly rejected.
+  - Non-numeric input produced error messages in English.
+  - Orders could exceed available stock.
+  - Cart error messages did not explain the cause of the error.
+- Added 12 new products, including the new **formal** category, for a total catalog of 36 products.
+- The test suite grew from 39 to 45 tests.
+- MySQL is now mandatory; the silent fallback to SQLite when `DATABASE_URL` is empty has been removed. Added local MySQL
+  support for development (`docker-compose.yml` or `db/init-lokal.sql`), automatic `.env` loading, and the option to
+  run the full test suite on MySQL. All 45 tests pass on both SQLite and MySQL.
