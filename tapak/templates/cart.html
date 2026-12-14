@@ -7,7 +7,7 @@
 <div class="tablewrap"><table>
   <tr><th>Produk</th><th>Ukuran</th><th>Jumlah</th><th>Subtotal</th><th></th></tr>
   {% for i in items %}
-  <tr><td><a href="{{ url_for('shop.product', pid=i.p.id) }}">{{ i.p.name }}</a></td><td>{{ i.size }}</td><td>{{ i.qty }}</td><td>{{ i.sub|rupiah }}</td>
+  <tr><td><a href="{{ url_for('shop.product', pid=i.p.id) }}">{{ i.p.name }}</a></td><td>{{ i.size }}</td><td><form method="post" action="{{ url_for('shop.cart_update', idx=i.idx) }}" class="qty-form" data-validate>{{ csrf() }}<input class="input qty-input" name="qty" type="number" value="{{ i.qty }}" min="1" max="{{ [10, i.p.stock]|min }}" step="1" required aria-label="Jumlah {{ i.p.name }}"><button class="btn sm" type="submit">Ubah</button></form></td><td>{{ i.sub|rupiah }}</td>
     <td><form method="post" action="{{ url_for('shop.cart_remove', idx=i.idx) }}">{{ csrf() }}<button class="btn sm danger" type="submit">Hapus</button></form></td></tr>
   {% endfor %}
 </table></div>

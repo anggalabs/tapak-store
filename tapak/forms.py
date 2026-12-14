@@ -95,6 +95,12 @@ class CartAddForm(FlaskForm):
                    render_kw={"type": "number", "min": 1, "max": 10, "step": 1})
 
 
+class CartQtyForm(FlaskForm):
+    """Ubah jumlah satu item di keranjang (FR-006). Batas stok dicek di rute karena bergantung pada isi keranjang."""
+    qty = IntField("Jumlah", [InputRequired("Jumlah wajib diisi."), NumberRange(1, 10, "Jumlah 1-10.")],
+                   render_kw={"type": "number", "min": 1, "max": 10, "step": 1})
+
+
 class ReviewForm(FlaskForm):
     rating = SelectField("Nilai", [DataRequired("Pilih nilai.")], choices=[(str(i), f"{i} bintang") for i in (5, 4, 3, 2, 1)], default="5")
     comment = TextAreaField("Ulasan", [DataRequired("Ulasan wajib diisi."), Length(max=1000)], render_kw={"rows": 3, "maxlength": 1000})

@@ -352,3 +352,32 @@ def test_produk_tambahan_tersedia():
     t = T()
     r = html(t.web().get("/products?category=formal"))
     assert "Nusa Oxford Klasik" in r and "3 produk ditemukan" in r
+
+
+def test_ubah_jumlah_di_keranjang():
+    """FR-006: jumlah item di keranjang bisa diubah, dibatasi 1-10 dan stok."""
+    t = T()
+    a = t.web("admin", "Admin#2026")
+    a.post("/panel/products/new", data=dict(name="Stok Lima", brand="Bayu", category="lari", price="1000", stock="5",
+                                            size_min="36", size_max="46"))
+    with t.app.app_context():
+        pid = db.session.scalars(db.select(Product).filter_by(name="Stok Lima")).one().id
+    c = t.web("budi", "password123")
+    c.post("/cart/add", data=dict(product_id=pid, size=40, qty=1))
+    c.post("/cart/add", data=dict(product_id=pid, size=41, qty=1))
+    assert 'action="/cart/update/0"' in html(c.get("/cart"))
+    assert c.post("/cart/update/0", data=dict(qty=3)).status_code == 302
+    page = html(c.get("/cart"))
+    assert "Jumlah diperbarui" in page and "Rp 4.000" in page  # 3 + 1 item x Rp 1.000
+    # Melebihi stok: item lain sudah 1, jadi item pertama maksimal 4.
+    c.post("/cart/update/0", data=dict(qty=5))
+    page = html(c.get("/cart"))
+    assert "Stok tidak cukup" in page and "Rp 4.000" in page
+    # Di luar 1-10 dan bukan angka ditolak; indeks tidak ada ditolak.
+    for bad in ("0", "11", "abc"):
+        c.post("/cart/update/0", data=dict(qty=bad))
+        assert "Gagal mengubah jumlah" in html(c.get("/cart"))
+    c.post("/cart/update/9", data=dict(qty=1))
+    assert "Item keranjang tidak ditemukan" in html(c.get("/cart"))
+    with c.session_transaction() as s:
+        assert s["cart"] == [[pid, 40, 3], [pid, 41, 1]]
