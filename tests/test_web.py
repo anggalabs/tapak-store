@@ -9,6 +9,9 @@ from tapak.models import Order, Product, User
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
 
 
+SHIP = dict(ship_name="Budi Santoso", ship_phone="081234567890", ship_address="Jl. Ahmad Yani No. 1, Batam Kota")
+
+
 def html(r):
     return r.get_data(as_text=True)
 
@@ -17,18 +20,21 @@ def html(r):
 def test_register_validasi_server():
     t = T()
     c = t.web()
-    bad = [dict(username="a", email="x@y.id", password="abcd1234", confirm="abcd1234"),
-           dict(username="baru", email="bukan-email", password="abcd1234", confirm="abcd1234"),
-           dict(username="baru", email="x@y.id", password="abcdefgh", confirm="abcdefgh"),
-           dict(username="baru", email="x@y.id", password="abcd1234", confirm="beda1234")]
+    bad = [dict(full_name="Pengguna Baru", username="a", email="x@y.id", password="abcd1234", confirm="abcd1234"),
+           dict(full_name="Pengguna Baru", username="baru", email="bukan-email", password="abcd1234", confirm="abcd1234"),
+           dict(full_name="Pengguna Baru", username="baru", email="x@y.id", password="abcdefgh", confirm="abcdefgh"),
+           dict(full_name="Pengguna Baru", username="baru", email="x@y.id", password="abcd1234", confirm="beda1234")]
+    bad += [dict(username="baru", email="x@y.id", password="abcd1234", confirm="abcd1234"),            # tanpa nama
+            dict(full_name="12345", username="baru", email="x@y.id", password="abcd1234", confirm="abcd1234")]  # tanpa huruf
     for d in bad:
         assert c.post("/register", data=d).status_code == 200, d
-    assert c.post("/register", data=dict(username="baru", email="x@y.id", password="abcd1234", confirm="abcd1234")).status_code == 302
+    assert c.post("/register", data=dict(full_name="Pengguna Baru", username="baru", email="x@y.id", password="abcd1234", confirm="abcd1234")).status_code == 302
     with t.app.app_context():
         u = db.session.scalars(db.select(User).filter_by(username="baru")).one()
         assert u.password_hash.startswith("scrypt:") and "abcd1234" not in u.password_hash
         assert u.role == "client" and u.is_active
-    r = c.post("/register", data=dict(username="baru", email="x@y.id", password="abcd1234", confirm="abcd1234"))
+        assert u.full_name == "Pengguna Baru"
+    r = c.post("/register", data=dict(full_name="Pengguna Baru", username="baru", email="x@y.id", password="abcd1234", confirm="abcd1234"))
     assert "sudah dipakai" in html(r)
     assert re.search(r"event=REGISTER_FAILED user=baru .*reason=username_taken", t.log_text)
 
@@ -134,7 +140,7 @@ def test_alur_pembelian_dan_laporan():
     assert "Keranjang kosong" in html(b.get("/cart")) or "kosong" in html(b.get("/cart"))
     b.post("/cart/add", data=dict(product_id=1, size=40, qty=2))
     assert "Rp 1.098.000" in html(b.get("/cart"))
-    r = b.post("/checkout")
+    r = b.post("/checkout", data=SHIP)
     assert r.status_code == 302
     oid = int(r.headers["Location"].rsplit("/", 1)[1])
     with t.app.app_context():
@@ -175,7 +181,7 @@ def test_tolak_pembayaran_dan_unggah_ulang():
     t = T()
     b = t.web("budi", "password123")
     b.post("/cart/add", data=dict(product_id=2, size=42, qty=1))
-    oid = int(b.post("/checkout").headers["Location"].rsplit("/", 1)[1])
+    oid = int(b.post("/checkout", data=SHIP).headers["Location"].rsplit("/", 1)[1])
     b.post(f"/orders/{oid}/proof", data={"proof": (io.BytesIO(PNG), "b.png")}, content_type="multipart/form-data")
     a = t.web("admin", "Admin#2026")
     a.post(f"/panel/orders/{oid}/reject")
@@ -194,7 +200,7 @@ def test_hapus_pengguna():
         ids = {u.username: u.id for u in db.session.scalars(db.select(User))}
     b = t.web("budi", "password123")
     b.post("/cart/add", data=dict(product_id=1, size=40, qty=1))
-    b.post("/checkout")
+    b.post("/checkout", data=SHIP)
     a.post(f"/panel/users/{ids['budi']}/delete")      # punya pesanan -> ditolak
     a.post(f"/panel/users/{ids['admin']}/delete")     # diri sendiri -> ditolak
     a.post(f"/panel/users/{ids['andi']}/delete")      # boleh
@@ -334,7 +340,7 @@ def test_stok_dicek_dikurangi_dan_dikembalikan():
     c.post("/cart/add", data=dict(product_id=pid, size=40, qty=2))
     c.post("/cart/add", data=dict(product_id=pid, size=41, qty=1))
     assert "Stok tidak cukup" in html(c.get("/cart"))
-    assert c.post("/checkout").status_code == 302
+    assert c.post("/checkout", data=SHIP).status_code == 302
     with t.app.app_context():
         assert db.session.get(Product, pid).stock == 0
         o = db.session.scalars(db.select(Order).order_by(Order.id.desc())).first()
@@ -381,3 +387,44 @@ def test_ubah_jumlah_di_keranjang():
     assert "Item keranjang tidak ditemukan" in html(c.get("/cart"))
     with c.session_transaction() as s:
         assert s["cart"] == [[pid, 40, 3], [pid, 41, 1]]
+
+
+def test_checkout_mengisi_data_pengiriman():
+    """FR-006: checkout menampilkan ringkasan belanja dan form data pengiriman yang divalidasi di server."""
+    t = T()
+    b = t.web("budi", "password123")
+    assert b.get("/checkout").status_code == 302  # keranjang kosong -> kembali ke keranjang
+    b.post("/cart/add", data=dict(product_id=1, size=40, qty=2))
+    page = html(b.get("/checkout"))
+    assert "Ringkasan belanja" in page and "Rp 1.098.000" in page and 'name="ship_address"' in page
+    bad = [{**SHIP, "ship_name": ""}, {**SHIP, "ship_phone": "08-abc"}, {**SHIP, "ship_phone": "0812"},
+           {**SHIP, "ship_address": "pendek"}, {**SHIP, "ship_note": "x" * 256}]
+    for d in bad:
+        assert b.post("/checkout", data=d).status_code == 200, d
+    with t.app.app_context():
+        assert db.session.scalar(db.select(db.func.count(Order.id))) == 0
+    r = b.post("/checkout", data={**SHIP, "ship_note": "Titip di pos satpam"})
+    assert r.status_code == 302
+    oid = int(r.headers["Location"].rsplit("/", 1)[1])
+    with t.app.app_context():
+        o = db.session.get(Order, oid)
+        assert (o.ship_name, o.ship_phone, o.ship_note) == ("Budi Santoso", "081234567890", "Titip di pos satpam")
+    assert "Jl. Ahmad Yani No. 1" in html(b.get(f"/orders/{oid}"))
+    a = t.web("admin", "Admin#2026")
+    assert "Budi Santoso" in html(a.get("/panel/orders"))
+    # Catatan opsional boleh kosong; pesanan lewat API tetap tanpa data pengiriman.
+    b.post("/cart/add", data=dict(product_id=2, size=42, qty=1))
+    assert b.post("/checkout", data=SHIP).status_code == 302
+    tok = t.login("sari", "qwerty123")
+    code, body = t.call("/api/orders", "POST", {"items": [{"product_id": 3, "qty": 1, "size": 40}]}, token=tok)
+    assert code == 201, body
+
+
+def test_nama_lengkap_tampil_di_panel_pengguna():
+    """FR-001: nama lengkap disimpan saat daftar dan terlihat di kelola pengguna; akun lama tanpa nama tetap tampil."""
+    t = T()
+    c = t.web()
+    c.post("/register", data=dict(full_name="Sari Wulandari", username="sariw", email="s@w.id", password="abcd1234",
+                                  confirm="abcd1234"))
+    page = html(t.web("admin", "Admin#2026").get("/panel/users"))
+    assert "Nama lengkap" in page and "Sari Wulandari" in page and "budi" in page

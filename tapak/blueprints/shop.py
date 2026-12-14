@@ -11,7 +11,7 @@ from tapak.config import CATEGORIES
 from tapak.blueprints.auth import login_required
 from tapak.errors import ApiError
 from tapak.extensions import db
-from tapak.forms import CartAddForm, CartQtyForm, FilterForm, ProofForm, ReviewForm
+from tapak.forms import CartAddForm, CartQtyForm, CheckoutForm, FilterForm, ProofForm, ReviewForm
 from tapak.logs import L, client_ip
 from tapak.models import Order, Product, Review
 from tapak.security import web_user
@@ -151,12 +151,24 @@ def cart_remove(idx):
     return redirect(url_for("shop.cart"))
 
 
-@bp.post("/checkout")
+@bp.route("/checkout", methods=["GET", "POST"])
 @login_required
 def checkout():
+    """Ringkasan belanja dan pengisian data pengiriman (FR-006), lalu buat pesanan."""
+    cart_rows = cart_items()
+    if not cart_rows:
+        flash("Keranjang kosong.", "err")
+        return redirect(url_for("shop.cart"))
+    u = web_user()
+    form = CheckoutForm()
+    if request.method == "GET" and not form.ship_name.data:
+        form.ship_name.data = u.full_name or ""
+    if not form.validate_on_submit():
+        return render_template("checkout.html", form=form, items=cart_rows, total=sum(i["sub"] for i in cart_rows))
     items = [dict(product_id=pid, size=size, qty=qty) for pid, size, qty in session.get("cart", [])]
+    shipping = {k: form[k].data for k in ("ship_name", "ship_phone", "ship_address", "ship_note")}
     try:
-        o = create_order(web_user(), items, status="pending")
+        o = create_order(u, items, status="pending", shipping=shipping)
     except ApiError as e:
         flash(e.msg, "err")
         return redirect(url_for("shop.cart"))

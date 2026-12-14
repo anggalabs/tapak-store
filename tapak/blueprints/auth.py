@@ -51,7 +51,8 @@ def login():
 def register():
     form = RegisterForm()
     if form.validate_on_submit():
-        if register_user(form.username.data.strip(), form.password.data, form.email.data.strip()):
+        if register_user(form.username.data.strip(), form.password.data, form.email.data.strip(),
+                         full_name=form.full_name.data.strip()):
             flash("Akun dibuat. Silakan masuk.", "ok")
             return redirect(url_for("auth.login"))
         form.username.errors.append("Username sudah dipakai.")

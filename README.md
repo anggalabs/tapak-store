@@ -39,7 +39,7 @@ analyzed by Wazuh.
 | Database | MySQL 8.4. In the lab, the application uses the `db-primary` VM (192.168.30.10); for local development, a local MySQL instance. SQLite is used only by the automated test suite |
 | Runtime | Docker container `tapak` (Gunicorn) on the `srv-web` VM (192.168.10.10), behind a ModSecurity web application firewall |
 | Password hashing | scrypt |
-| Automated tests | 46 pytest tests, runnable against in-memory SQLite (fast) or a real MySQL database |
+| Automated tests | 48 pytest tests, runnable against in-memory SQLite (fast) or a real MySQL database |
 
 ### Seeded accounts
 
@@ -61,18 +61,20 @@ All product brands in the seeded catalog are fictional.
 
 | Feature | Route |
 |---|---|
-| Sign up, sign in, sign out | `/register`, `/login`, `/logout` |
+| Sign up (including full name), sign in, sign out | `/register`, `/login`, `/logout` |
 | Home page and catalog with search, category filter, price range filter, and pagination | `/`, `/products` |
 | Product details with available sizes, quantity selection, and reviews | `/products/<id>` |
-| Shopping cart (add, change quantity, remove) and checkout | `/cart`, `/cart/update/<index>`, `/cart/remove/<index>`, `/checkout` |
+| Shopping cart (add, change quantity, remove) | `/cart`, `/cart/update/<index>`, `/cart/remove/<index>` |
+| Checkout: order summary and shipping details (recipient, phone, address, optional note) | `/checkout` |
 | Order history and proof-of-payment upload | `/orders`, `/orders/<id>` |
 
 ### Administrator (web panel at `/panel`)
 
 - Administrators are redirected to the panel dashboard (`/panel/`) immediately after signing in.
 - Product management: create, update, and delete products, including photo, stock, and **size range** (for example, 39–44).
-- Payment verification: approve or reject payments. Rejecting a payment restores the reserved stock.
-- User management: activate, deactivate, and delete accounts.
+- Payment verification: review each order with its shipping details and proof of payment, then approve or reject it.
+  Rejecting a payment restores the reserved stock.
+- User management: view accounts with their full names, and activate, deactivate, or delete them.
 - Sales reports by date range, exportable to CSV or Excel.
 
 ### REST API (Bearer token, used in attack scenarios)
@@ -167,7 +169,7 @@ For subsequent sessions, activate the virtual environment with `.\.venv\Scripts\
 ### 4.4 Run the automated tests
 
 ```powershell
-python -m pytest -q                                       # in-memory SQLite: 46 passed
+python -m pytest -q                                       # in-memory SQLite: 48 passed
 $env:TEST_DATABASE_URL="mysql://toko:tokolokal2026@127.0.0.1:3306/toko_test"
 python -m pytest -q                                       # same suite against a real MySQL database
 Remove-Item Env:TEST_DATABASE_URL
@@ -214,8 +216,10 @@ must load through the WAF over HTTPS (for example, `https://192.168.10.10`).
 
 ### 5.2 Updates that change the database schema
 
-The November 2026 release adds two columns (`products.size_min` and `products.size_max`, migration `0003`). The
-application account `toko` does not normally hold the `ALTER` privilege, so apply schema-changing updates in this order:
+Some releases add database columns: migration `0003` (November 2026: `products.size_min` and `products.size_max`)
+and migration `0004` (December 2026: `users.full_name` and the `orders.ship_*` shipping columns). Migrations run
+automatically when the container starts, but the application account `toko` does not normally hold the `ALTER`
+privilege, so apply schema-changing updates in this order:
 
 1. **Back up the database first.** On `backup-srv`, run `/usr/local/bin/backup-toko.sh; echo "exit=$?"`.
    The result must be `exit=0`.
@@ -224,14 +228,16 @@ application account `toko` does not normally hold the `ALTER` privilege, so appl
    GRANT ALTER, CREATE, INDEX ON toko.* TO 'toko'@'192.168.10.10';
    ```
 3. **Rebuild and restart the container** as described in Section 5.1, Steps 1, 3, and 4. Do not overwrite the existing `.env`.
-4. **Check the container log.** `sudo docker logs tapak` must contain `Running upgrade 0002 -> 0003` and
-   `produk baru ditambahkan: 12`. On later updates the count is `0`, which confirms that no products were duplicated.
+4. **Check the container log.** `sudo docker logs tapak` must contain the upgrade line for the new migration (for example,
+   `Running upgrade 0003 -> 0004`) and `produk baru ditambahkan: N`. A count of `0` on later updates confirms that no
+   products were duplicated.
 5. **Revoke the temporary privileges.** On `db-primary`:
    ```sql
    REVOKE ALTER, CREATE, INDEX ON toko.* FROM 'toko'@'192.168.10.10';
    ```
 
-Existing data is preserved. Existing products receive the size range 36–46, which matches their previous behavior.
+Existing data is preserved. Existing products receive the size range 36–46 (migration `0003`), and existing accounts and
+orders keep empty full-name and shipping fields (migration `0004`).
 
 ## 6. Configuration Reference
 
@@ -303,10 +309,11 @@ faster feedback and **reads the same rules**, so required and optional fields ar
 | Form | Required fields | Optional fields |
 |---|---|---|
 | Sign in | Username, password | – |
-| Sign up | Username (3–50 characters), email, password (minimum 8 characters, letters and digits), password confirmation | – |
+| Sign up | Full name (3–100 characters, must contain letters), username (3–50 characters), email, password (minimum 8 characters, letters and digits), password confirmation | – |
 | Product (admin) | Name, brand, category, price (0 allowed), stock (0 allowed), minimum size, maximum size (36–46, maximum ≥ minimum) | Description, photo |
 | Add to cart | Size (within the product range), quantity (1–10, not exceeding stock) | – |
 | Change cart quantity | Quantity (1–10; the total for the same product in the cart must not exceed stock) | – |
+| Checkout | Recipient name (3–100 characters), phone number (9–15 digits, optional leading +), shipping address (10–255 characters) | Note to the seller (maximum 255 characters) |
 | Review | Rating, review text | – |
 | Catalog filter | – | Keyword, category, minimum price, maximum price (maximum ≥ minimum) |
 | Sales report | – | Start date, end date (end ≥ start) |
@@ -332,7 +339,7 @@ tapak/
   blueprints/         Web: auth.py, shop.py, admin_web.py · JSON API: api.py, admin_api.py
   templates/          Jinja2 templates
   static/             style.css and app.js (client-side validation)
-migrations/versions/  0001 baseline schema · 0002 web feature columns · 0003 product size range
+migrations/versions/  0001 baseline · 0002 web feature columns · 0003 product size range · 0004 customer and shipping data
 tests/                pytest test suite
 db/                   SQL scripts for local MySQL (toko user, toko and toko_test databases)
 docs/                 Requirement mapping and GitHub issue plan
@@ -355,6 +362,14 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before making changes. In summary
 
 - **FR-006:** item quantities can be changed directly in the cart. The new quantity must be 1–10, and the total for the
   same product across cart lines must not exceed stock.
+- **FR-006:** checkout is now a dedicated page with an order summary and a shipping details form (recipient name, phone
+  number, address, and an optional note), validated on the server. Shipping details appear on the order page and in the
+  admin order list. Orders created through the REST API do not require shipping details, so API attack scenarios are
+  unchanged.
+- **FR-001:** sign-up now requires a full name, which is shown in the admin user list. Existing accounts are unaffected.
+- Migration `0004` adds `users.full_name` and `orders.ship_name`, `ship_phone`, `ship_address`, and `ship_note`.
+  Deploy it following Section 5.2.
+- The test suite grew from 45 to 48 tests.
 
 ### November 2026 (following lecturer feedback)
 

@@ -9,6 +9,13 @@
   <tr><th>Produk</th><th>Ukuran</th><th>Jumlah</th><th>Harga satuan</th></tr>
   {% for i in o.items %}<tr><td>{{ i.product.name if i.product else '(produk dihapus)' }}</td><td>{{ i.size }}</td><td>{{ i.qty }}</td><td>{{ i.unit_price|rupiah }}</td></tr>{% endfor %}
 </table></div>
+{% if o.ship_name %}
+<section class="panel">
+  <h3>Data pengiriman</h3>
+  <p><b>{{ o.ship_name }}</b> · {{ o.ship_phone }}<br>{{ o.ship_address }}</p>
+  {% if o.ship_note %}<p class="muted">Catatan: {{ o.ship_note }}</p>{% endif %}
+</section>
+{% endif %}
 {% if o.payment_proof %}<p><a class="btn" href="{{ url_for('shop.proof_file', oid=o.id) }}" target="_blank" rel="noopener">Lihat bukti pembayaran</a></p>{% endif %}
 {% if o.status in ('pending', 'rejected') %}
 <section class="panel">

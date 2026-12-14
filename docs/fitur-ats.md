@@ -14,6 +14,7 @@
 | Fitur | Rute | Uji |
 |---|---|---|
 | Login, register, logout | `/login` `/register` `/logout` | `test_web.py::test_register_validasi_server`, `test_login_logout_web` |
+| Registrasi dengan nama lengkap (FR-001) | `/register`, `/panel/users` | `test_register_validasi_server`, `test_nama_lengkap_tampil_di_panel_pengguna` |
 | Beranda | `/` | `test_katalog_filter_harga` |
 | Katalog + filter rentang harga | `/products?min_price=&max_price=` | `test_katalog_filter_harga` |
 | CRUD produk (+foto) | `/panel/products...` | `test_panel_crud_produk_dan_gambar` |
@@ -21,6 +22,7 @@
 | Kelola pengguna (aktif/nonaktif/hapus) | `/panel/users` | `test_akun_nonaktif_tidak_bisa_masuk`, `test_hapus_pengguna` |
 | Keranjang, checkout, bukti bayar | `/cart` `/checkout` `/orders/<id>` | `test_alur_pembelian_dan_laporan` |
 | Keranjang: ubah jumlah item (FR-006) | `/cart/update/<idx>` | `test_ubah_jumlah_di_keranjang` |
+| Checkout: ringkasan belanja + data pengiriman (FR-006) | `/checkout` | `test_checkout_mengisi_data_pengiriman` |
 | Verifikasi pembayaran admin | `/panel/orders` | `test_tolak_pembayaran_dan_unggah_ulang` |
 | Laporan penjualan + ekspor | `/panel/reports` | `test_alur_pembelian_dan_laporan` |
 
