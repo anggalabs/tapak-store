@@ -11,7 +11,7 @@ from tapak.config import CATEGORIES
 from tapak.blueprints.auth import login_required
 from tapak.errors import ApiError
 from tapak.extensions import db
-from tapak.forms import CartAddForm, FilterForm, ProofForm, ReviewForm
+from tapak.forms import CartAddForm, CartQtyForm, FilterForm, ProofForm, ReviewForm
 from tapak.logs import L, client_ip
 from tapak.models import Order, Product, Review
 from tapak.security import web_user
@@ -114,6 +114,32 @@ def cart_add():
 def cart():
     items = cart_items()
     return render_template("cart.html", items=items, total=sum(i["sub"] for i in items))
+
+
+@bp.post("/cart/update/<int:idx>")
+def cart_update(idx):
+    """Ubah jumlah satu item. Jumlah 1-10 dan total produk yang sama di keranjang tidak boleh melebihi stok."""
+    c = session.get("cart", [])
+    if not 0 <= idx < len(c):
+        flash("Item keranjang tidak ditemukan.", "err")
+        return redirect(url_for("shop.cart"))
+    form = CartQtyForm()
+    if not form.validate_on_submit():
+        flash("Gagal mengubah jumlah: " + " ".join(m for e in form.errors.values() for m in e), "err")
+        return redirect(url_for("shop.cart"))
+    pid, size, _old = c[idx]
+    p = db.session.get(Product, pid)
+    if not p:
+        flash("Produk tidak ditemukan.", "err")
+        return redirect(url_for("shop.cart"))
+    others = sum(q for i, (other_pid, _s, q) in enumerate(c) if other_pid == pid and i != idx)
+    if others + form.qty.data > p.stock:
+        flash(f"Stok tidak cukup: tersisa {p.stock}, di item lain keranjang sudah {others}.", "err")
+        return redirect(url_for("shop.cart"))
+    c[idx] = [pid, size, form.qty.data]
+    session["cart"] = c
+    flash("Jumlah diperbarui.", "ok")
+    return redirect(url_for("shop.cart"))
 
 
 @bp.post("/cart/remove/<int:idx>")

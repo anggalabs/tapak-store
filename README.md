@@ -39,7 +39,7 @@ analyzed by Wazuh.
 | Database | MySQL 8.4. In the lab, the application uses the `db-primary` VM (192.168.30.10); for local development, a local MySQL instance. SQLite is used only by the automated test suite |
 | Runtime | Docker container `tapak` (Gunicorn) on the `srv-web` VM (192.168.10.10), behind a ModSecurity web application firewall |
 | Password hashing | scrypt |
-| Automated tests | 45 pytest tests, runnable against in-memory SQLite (fast) or a real MySQL database |
+| Automated tests | 46 pytest tests, runnable against in-memory SQLite (fast) or a real MySQL database |
 
 ### Seeded accounts
 
@@ -64,7 +64,7 @@ All product brands in the seeded catalog are fictional.
 | Sign up, sign in, sign out | `/register`, `/login`, `/logout` |
 | Home page and catalog with search, category filter, price range filter, and pagination | `/`, `/products` |
 | Product details with available sizes, quantity selection, and reviews | `/products/<id>` |
-| Shopping cart and checkout | `/cart`, `/checkout` |
+| Shopping cart (add, change quantity, remove) and checkout | `/cart`, `/cart/update/<index>`, `/cart/remove/<index>`, `/checkout` |
 | Order history and proof-of-payment upload | `/orders`, `/orders/<id>` |
 
 ### Administrator (web panel at `/panel`)
@@ -167,7 +167,7 @@ For subsequent sessions, activate the virtual environment with `.\.venv\Scripts\
 ### 4.4 Run the automated tests
 
 ```powershell
-python -m pytest -q                                       # in-memory SQLite: 45 passed
+python -m pytest -q                                       # in-memory SQLite: 46 passed
 $env:TEST_DATABASE_URL="mysql://toko:tokolokal2026@127.0.0.1:3306/toko_test"
 python -m pytest -q                                       # same suite against a real MySQL database
 Remove-Item Env:TEST_DATABASE_URL
@@ -306,6 +306,7 @@ faster feedback and **reads the same rules**, so required and optional fields ar
 | Sign up | Username (3–50 characters), email, password (minimum 8 characters, letters and digits), password confirmation | – |
 | Product (admin) | Name, brand, category, price (0 allowed), stock (0 allowed), minimum size, maximum size (36–46, maximum ≥ minimum) | Description, photo |
 | Add to cart | Size (within the product range), quantity (1–10, not exceeding stock) | – |
+| Change cart quantity | Quantity (1–10; the total for the same product in the cart must not exceed stock) | – |
 | Review | Rating, review text | – |
 | Catalog filter | – | Keyword, category, minimum price, maximum price (maximum ≥ minimum) |
 | Sales report | – | Start date, end date (end ≥ start) |
@@ -349,6 +350,11 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before making changes. In summary
 - Never commit `.env` files, passwords, or tokens.
 
 ## 12. Changelog
+
+### December 2026 (alignment with checklist FR-001 to FR-011)
+
+- **FR-006:** item quantities can be changed directly in the cart. The new quantity must be 1–10, and the total for the
+  same product across cart lines must not exceed stock.
 
 ### November 2026 (following lecturer feedback)
 
