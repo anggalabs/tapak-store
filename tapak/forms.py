@@ -32,6 +32,8 @@ class LoginForm(FlaskForm):
 
 
 class RegisterForm(FlaskForm):
+    full_name = StringField("Nama lengkap", [DataRequired("Nama lengkap wajib diisi."), Length(3, 100, "Nama lengkap 3-100 karakter.")],
+                            render_kw={"minlength": 3, "maxlength": 100, "autocomplete": "name"})
     username = StringField("Username", [
         DataRequired("Username wajib diisi."), Length(3, 50, "Username 3-50 karakter."),
         Regexp(r"^[A-Za-z0-9_.-]+$", message="Hanya huruf, angka, titik, garis bawah, dan minus.")],
@@ -47,6 +49,10 @@ class RegisterForm(FlaskForm):
         s = field.data or ""
         if not (any(c.isalpha() for c in s) and any(c.isdigit() for c in s)):
             raise ValidationError("Kata sandi harus memuat huruf dan angka.")
+
+    def validate_full_name(self, field):
+        if not any(c.isalpha() for c in field.data or ""):
+            raise ValidationError("Nama lengkap harus memuat huruf.")
 
 
 class ProductForm(FlaskForm):
@@ -99,6 +105,21 @@ class CartQtyForm(FlaskForm):
     """Ubah jumlah satu item di keranjang (FR-006). Batas stok dicek di rute karena bergantung pada isi keranjang."""
     qty = IntField("Jumlah", [InputRequired("Jumlah wajib diisi."), NumberRange(1, 10, "Jumlah 1-10.")],
                    render_kw={"type": "number", "min": 1, "max": 10, "step": 1})
+
+
+class CheckoutForm(FlaskForm):
+    """Data pengiriman saat checkout (FR-006). Wajib: nama penerima, telepon, alamat. Opsional: catatan."""
+    ship_name = StringField("Nama penerima", [DataRequired("Nama penerima wajib diisi."), Length(3, 100, "Nama penerima 3-100 karakter.")],
+                            render_kw={"minlength": 3, "maxlength": 100, "autocomplete": "name"})
+    ship_phone = StringField("Nomor telepon", [DataRequired("Nomor telepon wajib diisi."),
+                                               Regexp(r"^\+?[0-9]{9,15}$", message="Nomor telepon 9-15 digit, boleh diawali +.")],
+                             render_kw={"type": "tel", "pattern": r"\+?[0-9]{9,15}", "maxlength": 16, "autocomplete": "tel",
+                                        "placeholder": "08xxxxxxxxxx"})
+    ship_address = TextAreaField("Alamat pengiriman", [DataRequired("Alamat pengiriman wajib diisi."),
+                                                       Length(10, 255, "Alamat 10-255 karakter.")],
+                                 render_kw={"rows": 3, "minlength": 10, "maxlength": 255, "autocomplete": "street-address"})
+    ship_note = StringField("Catatan untuk penjual", [Optional(), Length(max=255, message="Catatan maksimal 255 karakter.")],
+                            render_kw={"maxlength": 255})
 
 
 class ReviewForm(FlaskForm):

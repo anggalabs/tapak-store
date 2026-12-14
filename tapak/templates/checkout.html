@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, csrf, req_note %}
+{% block title %}Checkout — TAPAK{% endblock %}
+{% block content %}
+<h1 class="page-title">Checkout</h1>
+<section class="panel">
+  <h3>Ringkasan belanja</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Produk</th><th>Ukuran</th><th>Jumlah</th><th>Harga satuan</th><th>Subtotal</th></tr>
+    {% for i in items %}<tr><td>{{ i.p.name }}</td><td>{{ i.size }}</td><td>{{ i.qty }}</td><td>{{ i.p.price|rupiah }}</td><td>{{ i.sub|rupiah }}</td></tr>{% endfor %}
+  </table></div>
+  <p class="cart-total">Total: <b>{{ total|rupiah }}</b></p>
+  <p class="muted"><a href="{{ url_for('shop.cart') }}">Ubah keranjang</a></p>
+</section>
+<section class="panel">
+  <h3>Data pengiriman</h3>
+  <form method="post" action="{{ url_for('shop.checkout') }}" class="stack" data-validate>
+    {{ req_note() }}{{ csrf() }}{{ field(form.ship_name) }}{{ field(form.ship_phone) }}{{ field(form.ship_address) }}{{ field(form.ship_note) }}
+    <button class="btn solid" type="submit">Buat pesanan</button>
+  </form>
+</section>
+{% endblock %}

@@ -49,4 +49,7 @@ def test_migrasi_db_lama_mempertahankan_data(tmp_path):
     assert con.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 1 + len(PRODUCTS_2)
     assert con.execute("SELECT status, payment_proof FROM orders").fetchall() == [("paid", None)]
     assert "image" in {r[1] for r in con.execute("PRAGMA table_info(products)")}
-    assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003"
+    assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0004"
+    assert {"full_name"} <= {r[1] for r in con.execute("PRAGMA table_info(users)")}
+    assert {"ship_name", "ship_phone", "ship_address", "ship_note"} <= {r[1] for r in con.execute("PRAGMA table_info(orders)")}
+    assert con.execute("SELECT full_name FROM users").fetchall() == [(None,)]

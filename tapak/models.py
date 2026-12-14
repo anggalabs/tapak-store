@@ -14,6 +14,7 @@ class User(db.Model):
     __tablename__ = "users"
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(50), nullable=False, unique=True)
+    full_name = db.Column(db.String(100))  # FR-001; kosong untuk akun lama dan akun dari API
     email = db.Column(db.String(120))
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="client", server_default="client")
@@ -59,6 +60,11 @@ class Order(db.Model):
     status = db.Column(db.String(20), nullable=False, default="pending", server_default="paid")
     created_at = db.Column(db.DateTime, default=now)
     payment_proof = db.Column(db.String(255))
+    # Data pengiriman dari form checkout web (FR-006). Kosong untuk pesanan lama dan pesanan lewat API.
+    ship_name = db.Column(db.String(100))
+    ship_phone = db.Column(db.String(20))
+    ship_address = db.Column(db.String(255))
+    ship_note = db.Column(db.String(255))
 
     user = db.relationship("User", back_populates="orders")
     items = db.relationship("OrderItem", back_populates="order", order_by="OrderItem.id")

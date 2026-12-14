@@ -12,6 +12,6 @@
   {% endfor %}
 </table></div>
 <p class="cart-total">Total: <b>{{ total|rupiah }}</b></p>
-<form method="post" action="{{ url_for('shop.checkout') }}">{{ csrf() }}<button class="btn solid" type="submit">Buat pesanan</button></form>
+<a class="btn solid" href="{{ url_for('shop.checkout') }}">Lanjut ke checkout</a>
 {% else %}<p class="empty">Keranjang kosong. <a href="{{ url_for('shop.catalog') }}">Mulai belanja</a>.</p>{% endif %}
 {% endblock %}

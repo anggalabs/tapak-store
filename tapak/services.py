@@ -28,21 +28,23 @@ def attempt_login(name, password):
     return u
 
 
-def register_user(username, password, email=None):
+def register_user(username, password, email=None, full_name=None):
     """Kembalikan User baru, atau None bila username sudah dipakai."""
     if find_user(username):
         L("WARNING", "REGISTER_FAILED", user=username, ip=client_ip(), reason="username_taken")
         return None
-    u = User(username=username, email=email or None, password_hash=hash_password(password), role="client")
+    u = User(username=username, full_name=full_name or None, email=email or None, password_hash=hash_password(password),
+             role="client")
     db.session.add(u)
     db.session.commit()
     L("INFO", "REGISTER_OK", user=username, ip=client_ip())
     return u
 
 
-def create_order(user, raw_items, status="pending"):
+def create_order(user, raw_items, status="pending", shipping=None):
     """Buat pesanan dari daftar {product_id, qty, size[, price]}. Harga dari server,
-    kecuali VULN_PRICE=1 (RENTAN: harga dari klien dipercaya)."""
+    kecuali VULN_PRICE=1 (RENTAN: harga dari klien dipercaya).
+    shipping: dict ship_name/ship_phone/ship_address/ship_note dari form checkout web (API tidak mengisinya)."""
     vuln = current_app.config["VULN"]
     if not isinstance(raw_items, list):
         raw_items = []
@@ -66,6 +68,9 @@ def create_order(user, raw_items, status="pending"):
     for pid, qty in need.items():  # stok dikurangi saat pesanan dibuat; dikembalikan bila pembayaran ditolak
         db.session.get(Product, pid).stock -= qty
     o = Order(user_id=user.id, total=total, status=status, items=items)
+    for k, v in (shipping or {}).items():
+        if k in ("ship_name", "ship_phone", "ship_address", "ship_note"):
+            setattr(o, k, (v or "").strip() or None)
     db.session.add(o)
     db.session.commit()
     L("INFO", "ORDER", id=o.id, user=user.username, total=total, ip=client_ip())
